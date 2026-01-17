@@ -20,6 +20,13 @@ const path = require('path');
 
 // ... code
 
+// Routes - MUST come before frontend serving
+app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/books', require('./routes/bookRoutes'));
+app.use('/api/transactions', require('./routes/transactionRoutes'));
+app.use('/api/users', require('./routes/userRoutes'));
+app.use('/api/reports', require('./routes/reportRoutes'));
+
 // Serve Frontend
 if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.join(__dirname, 'client/dist')));
@@ -32,13 +39,6 @@ if (process.env.NODE_ENV === 'production') {
         res.send('API is running...');
     });
 }
-
-// Routes
-app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/books', require('./routes/bookRoutes'));
-app.use('/api/transactions', require('./routes/transactionRoutes'));
-app.use('/api/users', require('./routes/userRoutes'));
-app.use('/api/reports', require('./routes/reportRoutes'));
 
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
