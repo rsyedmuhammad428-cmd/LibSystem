@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Library Management System</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1><i class="fas fa-book-reader"></i> LibraSys</h1>
+            <nav id="nav-links" class="hidden">
+                <span id="user-greeting"></span>
+                <button onclick="logout()">Logout</button>
+            </nav>
+        </header>
+
+        <!-- Auth Section -->
+        <div id="auth-section">
+            <div class="auth-box">
+                <div class="tabs">
+                    <button class="tab-btn active" onclick="showAuthTab('login')">Login</button>
+                    <button class="tab-btn" onclick="showAuthTab('register')">Register</button>
+                </div>
+
+                <form id="login-form">
+                    <h2>Welcome Back</h2>
+                    <input type="email" id="login-email" placeholder="Email" required>
+                    <input type="password" id="login-password" placeholder="Password" required>
+                    <button type="submit">Login</button>
+                </form>
+
+                <form id="register-form" class="hidden">
+                    <h2>Create Account</h2>
+                    <input type="text" id="reg-name" placeholder="Full Name" required>
+                    <input type="email" id="reg-email" placeholder="Email" required>
+                    <input type="password" id="reg-password" placeholder="Password" required>
+                    <input type="text" id="reg-contact" placeholder="Contact Number">
+                    <!-- Defaulting to Admin for public registration as per request -->
+                    <button type="submit">Register Admin</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Dashboard Section -->
+        <div id="dashboard-section" class="hidden">
+            <nav class="dashboard-nav">
+                <button onclick="switchView('library')" id="nav-library" class="active">Library</button>
+                <button onclick="switchView('all-records')" id="nav-all-records">All Records</button>
+            </nav>
+
+            <!-- Admin Controls -->
+            <div id="admin-controls" class="hidden">
+                <button class="action-btn" onclick="toggleAddBookModal()">+ Add New Book</button>
+                <button class="action-btn" onclick="toggleAddMemberModal()">+ Add New Member</button>
+            </div>
+
+            <!-- Admin Stats -->
+            <div id="admin-stats-container" class="stats-container hidden">
+                <div class="stat-card">
+                    <h3>Total Unique Titles</h3>
+                    <p id="stat-unique-titles">Loading...</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Total Copies</h3>
+                    <p id="stat-total-copies">Loading...</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Books Borrowed</h3>
+                    <p id="stat-borrowed-copies">Loading...</p>
+                </div>
+            </div>
+
+            <!-- Library View -->
+            <div id="view-library" class="view-section">
+                <div class="filters">
+                    <input type="text" id="search-input" placeholder="Search by title, author, or ISBN...">
+                    <select id="genre-filter">
+                        <option value="">All Genres</option>
+                    </select>
+                </div>
+
+                <div id="books-grid" class="books-grid">
+                    <!-- Books will be injected here -->
+                </div>
+            </div>
+
+            <!-- All Records View (Admin) -->
+            <div id="view-all-records" class="view-section hidden">
+                <h2>All Transaction Records</h2>
+                <table id="records-table">
+                    <thead>
+                        <tr>
+                            <th>Member</th>
+                            <th>Book</th>
+                            <th>Issued</th>
+                            <th>Due</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="records-body">
+                        <!-- Admin rows here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Book Modal -->
+    <div id="add-book-modal" class="modal hidden">
+        <div class="modal-content">
+            <span class="close" onclick="toggleAddBookModal()">&times;</span>
+            <h2>Add New Book</h2>
+            <form id="add-book-form">
+                <input type="text" id="book-title" placeholder="Title" required>
+                <input type="text" id="book-author" placeholder="Author" required>
+                <input type="text" id="book-publisher" placeholder="Publisher" required>
+                <input type="text" id="book-isbn" placeholder="ISBN" required>
+                <input type="text" id="book-genre" placeholder="Genre" required>
+                <input type="date" id="book-date" required>
+                <input type="number" id="book-copies" placeholder="Total Copies" required min="1">
+                <button type="submit">Add Book</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add Member Modal -->
+    <div id="add-member-modal" class="modal hidden">
+        <div class="modal-content">
+            <span class="close" onclick="toggleAddMemberModal()">&times;</span>
+            <h2>Register New Member</h2>
+            <form id="add-member-form">
+                <input type="text" id="mem-name" placeholder="Full Name" required>
+                <input type="email" id="mem-email" placeholder="Email" required>
+                <input type="password" id="mem-password" placeholder="Password" required>
+                <input type="text" id="mem-contact" placeholder="Contact Number">
+                <button type="submit">Register Member</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Issue Book Modal -->
+    <div id="issue-book-modal" class="modal hidden">
+        <div class="modal-content">
+            <span class="close" onclick="toggleIssueBookModal()">&times;</span>
+            <h2>Issue Book</h2>
+            <p id="issue-book-title" style="margin-bottom: 15px; font-weight: bold;"></p>
+            <form id="issue-book-form">
+                <input type="hidden" id="issue-book-id">
+                <label style="display:block; margin-bottom:5px">Member Email:</label>
+                <input type="email" id="issue-member-email" placeholder="student@example.com" required>
+                <button type="submit">Issue Book</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
