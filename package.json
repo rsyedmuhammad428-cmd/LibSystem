@@ -1,29 +1,39 @@
 {
   "name": "library-management-system",
   "version": "1.0.0",
-  "description": "",
+  "description": "Library management system: PostgreSQL, Express and React",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node index.js",
-    "server": "nodemon index.js",
+    "server": "nodemon --watch . --ignore client/ --ignore data/ --ignore test/ --ext js,sql index.js",
     "client": "npm run dev --prefix client",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
-    "build": "npm install --prefix client && npm run build --prefix client"
+    "build": "npm install --prefix client && npm run build --prefix client",
+    "test": "node --test \"test/*.test.js\"",
+    "db:seed": "node seeder.js",
+    "create-admin": "node scripts/create-admin.js",
+    "migrate:mongo": "node scripts/migrate-from-mongo.js",
+    "storage:check": "node scripts/storage-check.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "@neon/config": "^1.19.0",
+    "@neon/env": "^2.1.32",
     "axios": "^1.13.2",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
-    "dotenv": "^17.2.3",
+    "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.0.0",
-    "mongoose": "^9.1.2"
+    "mongoose": "^9.1.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

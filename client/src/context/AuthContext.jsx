@@ -1,59 +1,46 @@
-import { createContext, useState, useEffect } from 'react';
-import axios from 'axios';
+import { createContext, useCallback, useEffect, useState } from 'react';
+import api from '../api/axios';
 
 const AuthContext = createContext();
 
+const readStoredUser = () => {
+    try {
+        const user = JSON.parse(localStorage.getItem('user'));
+        // Sessions from the old MongoDB version have no numeric id.
+        return localStorage.getItem('token') && Number.isInteger(user?.id) ? user : null;
+    } catch {
+        return null;
+    }
+};
+
 export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [user, setUser] = useState(readStoredUser);
 
-    useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        const token = localStorage.getItem('token');
-        if (storedUser && token) {
-            try {
-                setUser(JSON.parse(storedUser));
-                axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-            } catch (error) {
-                console.error("Failed to parse user from local storage", error);
-                localStorage.removeItem('user');
-                localStorage.removeItem('token');
-            }
-        }
-        setLoading(false);
-    }, []);
-
-    const login = async (email, password) => {
-        const res = await axios.post('/api/auth/login', { email, password });
-        const { token, ...userData } = res.data;
-
+    const start = ({ token, ...userData }) => {
         localStorage.setItem('token', token);
         localStorage.setItem('user', JSON.stringify(userData));
-        axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         setUser(userData);
-        return userData;
     };
-
-    const register = async (userData) => {
-        const res = await axios.post('/api/auth/register', userData);
-        const { token, ...user } = res.data;
-
-        localStorage.setItem('token', token);
-        localStorage.setItem('user', JSON.stringify(user));
-        axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-        setUser(user);
-        return user;
+    /** Signs in only if the account has the expected role. Returns the account's real role. */
+    const login = async (email, password, role) => {
+        const { data } = await api.post('/auth/login', { email, password });
+        if (data.role === role) start(data);
+        return data.role;
     };
-
-    const logout = () => {
+    const register = async (form) => start((await api.post('/auth/register', form)).data);
+    const logout = useCallback(() => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
-        delete axios.defaults.headers.common['Authorization'];
         setUser(null);
-    };
+    }, []);
+
+    useEffect(() => {
+        window.addEventListener('session-expired', logout);
+        return () => window.removeEventListener('session-expired', logout);
+    }, [logout]);
 
     return (
-        <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+        <AuthContext.Provider value={{ user, login, register, logout }}>
             {children}
         </AuthContext.Provider>
     );

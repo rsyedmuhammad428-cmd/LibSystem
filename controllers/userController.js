@@ -1,66 +1,47 @@
-const User = require('../models/userModel');
-const Transaction = require('../models/transactionModel');
+const db = require('../config/db');
+const { LOAN_COLUMNS } = require('../db/loans');
+const { createUser } = require('../db/users');
+const { HttpError } = require('../middleware/errorMiddleware');
 
-// @desc    Get user profile
-// @route   GET /api/users/profile
-// @access  Private
-const getUserProfile = async (req, res) => {
-    try {
-        const user = await User.findById(req.user._id).select('-password');
-        if (user) {
-            res.json(user);
-        } else {
-            res.status(404).json({ message: 'User not found' });
-        }
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-};
+const loansOf = (memberId) => db.query(
+    `SELECT ${LOAN_COLUMNS} FROM v_loan_details WHERE member_id = $1
+      ORDER BY returned_at IS NOT NULL, due_date, loan_id DESC`, [memberId]
+);
 
-// @desc    Get user borrowed history
-// @route   GET /api/users/profile/books
-// @access  Private
-const getMyBorrowedBooks = async (req, res) => {
-    try {
-        const transactions = await Transaction.find({ member: req.user._id }).populate('book');
-        res.json(transactions);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-};
+// GET /api/users/profile (signed in)
+const getUserProfile = (req, res) => res.json(req.user);
 
-// @desc    Get all users (Admin)
-// @route   GET /api/users
-// @access  Private/Admin
+// GET /api/users/profile/books (signed in)
+const getMyLoans = async (req, res) => res.json(await loansOf(req.user.id));
+
+// GET /api/users (admin)
 const getUsers = async (req, res) => {
-    try {
-        const users = await User.find({}).select('-password');
-        res.json(users);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    res.json(await db.query(
+        `SELECT u.user_id AS id, u.name, u.email, u.role, u.contact, u.created_at AS "createdAt",
+                count(l.loan_id)::int AS "totalLoans",
+                count(l.loan_id) FILTER (WHERE l.returned_at IS NULL)::int AS "openLoans",
+                COALESCE(sum(f.amount) FILTER (WHERE f.paid_at IS NULL), 0)::float8 AS "unpaidFines"
+           FROM users u
+           LEFT JOIN loans l ON l.member_id = u.user_id
+           LEFT JOIN fines f ON f.loan_id = l.loan_id
+          GROUP BY u.user_id
+          ORDER BY u.name`
+    ));
 };
 
-// @desc    Get user by ID (Admin) including their books
-// @route   GET /api/users/:id
-// @access  Private/Admin
+// POST /api/users (admin): add a member
+const addMember = async (req, res) => {
+    const { name, email, password, contact } = req.body ?? {};
+    res.status(201).json(await createUser({ name, email, password, contact }));
+};
+
+// GET /api/users/:id (admin)
 const getUserById = async (req, res) => {
-    try {
-        const user = await User.findById(req.params.id).select('-password');
-        if (user) {
-            const borrowingHistory = await Transaction.find({ member: user._id }).populate('book');
-            res.json({ ...user.toObject(), borrowingHistory });
-        } else {
-            res.status(404).json({ message: 'User not found' });
-        }
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    const [user] = await db.query(
+        'SELECT user_id AS id, name, email, role, contact FROM users WHERE user_id = $1', [req.id]
+    );
+    if (!user) throw new HttpError(404, 'User not found');
+    res.json({ ...user, loans: await loansOf(req.id) });
 };
 
-module.exports = {
-    getUserProfile,
-    getUsers,
-    getUserById,
-    getMyBorrowedBooks
-};
+module.exports = { getUserProfile, getMyLoans, getUsers, addMember, getUserById };

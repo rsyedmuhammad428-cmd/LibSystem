@@ -23,7 +23,8 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      // JSX tags such as <motion.div> and <Icon> are not seen as uses by this rule
+      'no-unused-vars': ['error', { varsIgnorePattern: '^([A-Z_]|motion$)', argsIgnorePattern: '^[A-Z]', destructuredArrayIgnorePattern: '^[A-Z]' }],
     },
   },
 ])

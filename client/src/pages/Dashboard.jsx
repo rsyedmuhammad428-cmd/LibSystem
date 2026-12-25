@@ -1,90 +1,94 @@
-import { useState, useEffect, useContext } from 'react';
-import axios from 'axios';
+import { useContext, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import useFetch from '../lib/useFetch';
+import api, { errorMessage } from '../api/axios';
 import AuthContext from '../context/AuthContext';
+import ToastContext from '../context/ToastContext';
+import CountUp from '../components/CountUp';
+import { formatDate, formatMoney, plural } from '../lib/format';
 
-const Dashboard = () => {
+const STATS = [
+    ['titles', 'Titles'], ['totalCopies', 'Copies'], ['onLoan', 'On loan'], ['members', 'Members'],
+    ['unpaidFines', 'Unpaid fines', formatMoney]
+];
+
+export default function Dashboard() {
     const { user } = useContext(AuthContext);
-    const [books, setBooks] = useState([]);
-    const [stats, setStats] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const toast = useContext(ToastContext);
+    const stats = useFetch('/reports/inventory');
+    const overdue = useFetch('/reports/overdue');
+    const popular = useFetch('/reports/most-borrowed');
+    const [returning, setReturning] = useState(null);
+    const error = stats.error || overdue.error || popular.error;
+    const most = popular.data?.[0]?.loans;
 
-    useEffect(() => {
-        fetchBooks();
-        if (user.role === 'admin') {
-            fetchStats();
-        }
-    }, [user]);
-
-    const fetchBooks = async () => {
+    const takeBack = async (loan) => {
+        setReturning(loan.id);
         try {
-            const res = await axios.get('/api/books');
-            setBooks(res.data);
+            const { data } = await api.post(`/transactions/return/${loan.id}`);
+            toast(`“${loan.title}” returned. Fine: ${formatMoney(data.fineAmount)}`);
+            overdue.reload();
+            stats.reload();
         } catch (err) {
-            console.error(err);
+            toast(errorMessage(err), 'bad');
         } finally {
-            setLoading(false);
+            setReturning(null);
         }
     };
-
-    const fetchStats = async () => {
-        try {
-            const res = await axios.get('/api/reports/inventory');
-            setStats(res.data);
-        } catch (err) {
-            console.error(err);
-        }
-    };
-
-    const deleteBook = async (id) => {
-        if (!confirm('Are you sure?')) return;
-        try {
-            await axios.delete(`/api/books/${id}`);
-            fetchBooks();
-        } catch (err) {
-            alert('Failed to delete book');
-        }
-    };
-
-    if (loading) return <div>Loading...</div>;
 
     return (
-        <div className="dashboard">
-            <h1>Library Dashboard</h1>
+        <>
+            <h1>Hello, {user?.name.split(' ')[0]}</h1>
+            {error && <p className="error" role="alert">{error}</p>}
 
-            {user.role === 'admin' && stats && (
-                <div className="stats-container">
-                    <div className="stat-card">
-                        <h3>Unique Titles</h3>
-                        <p>{stats.totalBookTitles}</p>
-                    </div>
-                    <div className="stat-card">
-                        <h3>Total Copies</h3>
-                        <p>{stats.totalCopies}</p>
-                    </div>
-                    <div className="stat-card">
-                        <h3>Borrowed</h3>
-                        <p>{stats.borrowedCopies}</p>
-                    </div>
-                </div>
-            )}
-
-            <div className="books-grid">
-                {books.map(book => (
-                    <div key={book._id} className="book-card">
-                        <h3>{book.title}</h3>
-                        <p>Author: {book.author}</p>
-                        <p>Genre: {book.genre}</p>
-                        <div className={`status ${book.copiesAvailable > 0 ? 'available' : 'unavailable'}`}>
-                            {book.copiesAvailable} Available
-                        </div>
-                        {user.role === 'admin' && (
-                            <button className="btn-danger" onClick={() => deleteBook(book._id)}>Delete</button>
-                        )}
-                    </div>
+            <dl className="stats">
+                {STATS.map(([key, label, format], i) => (
+                    <motion.div key={key} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
+                        <dt>{label}</dt>
+                        <dd>{stats.data ? <CountUp value={stats.data[key]} format={format} /> : '–'}</dd>
+                    </motion.div>
                 ))}
-            </div>
-        </div>
-    );
-};
+            </dl>
 
-export default Dashboard;
+            <div className="split">
+                <section className="card">
+                    <h2>Overdue</h2>
+                    {overdue.data?.length === 0 && <p className="empty">Nothing is overdue.</p>}
+                    <ul className="rows">
+                        <AnimatePresence>
+                            {overdue.data?.map((loan) => (
+                                <motion.li key={loan.id} layout exit={{ opacity: 0, x: 60 }}>
+                                    <div>
+                                        <strong>{loan.title}</strong>
+                                        <span>{loan.memberName}, due {formatDate(loan.dueDate)}</span>
+                                    </div>
+                                    <span className="late">{plural(loan.daysOverdue, 'day')} late</span>
+                                    <button type="button" className="btn quiet" disabled={returning === loan.id} onClick={() => takeBack(loan)}>Return</button>
+                                </motion.li>
+                            ))}
+                        </AnimatePresence>
+                    </ul>
+                </section>
+
+                <section className="card">
+                    <h2>Most borrowed</h2>
+                    {popular.data?.length === 0 && <p className="empty">No loans yet. <Link to="/catalogue">Issue a book from the catalogue</Link>.</p>}
+                    <ol className="bars">
+                        {popular.data?.map((book, i) => (
+                            <li key={book.id} title={`${book.title}: ${plural(book.loans, 'loan')}`}>
+                                <span className="bar-label">{book.title}</span>
+                                <span className="bar-track">
+                                    <motion.span className="bar" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }}
+                                        style={{ width: `${(book.loans / most) * 100}%` }}
+                                        transition={{ delay: 0.2 + i * 0.07, duration: 0.7, ease: [0.2, 0.8, 0.2, 1] }} />
+                                </span>
+                                <span className="bar-value">{book.loans}</span>
+                            </li>
+                        ))}
+                    </ol>
+                </section>
+            </div>
+        </>
+    );
+}

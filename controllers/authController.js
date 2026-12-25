@@ -1,75 +1,34 @@
-const User = require('../models/userModel');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const db = require('../config/db');
+const { createUser } = require('../db/users');
+const { HttpError } = require('../middleware/errorMiddleware');
 
-const generateToken = (id) => {
-    return jwt.sign({ id }, process.env.JWT_SECRET, {
-        expiresIn: '30d'
-    });
-};
+const session = ({ id, name, email, role }) => ({
+    id, name, email, role,
+    token: jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '7d' })
+});
 
-// @desc    Register a new user
-// @route   POST /api/auth/register
-// @access  Public
+// Compared against when the email is unknown, so both failures take equally long.
+const DUMMY_HASH = bcrypt.hashSync('no-such-user', 10);
+
+// POST /api/auth/register (public). Always creates a member: a role in the body is ignored.
 const registerUser = async (req, res) => {
-    const { name, email, password, contact, role } = req.body;
-
-    // Default registration is 'member', only allow admin creation if explicitly needed or assume seed. 
-    // For simplicity, we'll allow passing role for now, but in prod we might restrict it.
-
-    try {
-        const userExists = await User.findOne({ email });
-
-        if (userExists) {
-            return res.status(400).json({ message: 'User already exists' });
-        }
-
-        const user = await User.create({
-            name,
-            email,
-            password,
-            contact,
-            role: role || 'member'
-        });
-
-        if (user) {
-            res.status(201).json({
-                _id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                token: generateToken(user._id)
-            });
-        } else {
-            res.status(400).json({ message: 'Invalid user data' });
-        }
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    const { name, email, password, contact } = req.body ?? {};
+    res.status(201).json(session(await createUser({ name, email, password, contact })));
 };
 
-// @desc    Auth user & get token
-// @route   POST /api/auth/login
-// @access  Public
+// POST /api/auth/login (public)
 const loginUser = async (req, res) => {
-    const { email, password } = req.body;
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const password = String(req.body?.password ?? '');
 
-    try {
-        const user = await User.findOne({ email });
-
-        if (user && (await user.matchPassword(password))) {
-            res.json({
-                _id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                token: generateToken(user._id)
-            });
-        } else {
-            res.status(401).json({ message: 'Invalid email or password' });
-        }
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    const [user] = await db.query(
+        'SELECT user_id AS id, name, email, role, password_hash FROM users WHERE email = $1', [email]
+    );
+    const matches = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !matches) throw new HttpError(401, 'That email and password do not match');
+    res.json(session(user));
 };
 
 module.exports = { registerUser, loginUser };

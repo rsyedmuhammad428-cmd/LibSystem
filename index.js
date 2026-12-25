@@ -1,45 +1,34 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const connectDB = require('./config/db');
+require('dotenv').config({ quiet: true });
+const app = require('./app');
+const db = require('./config/db');
+const { seedDemo } = require('./db/seed');
 
-const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(express.static('public'));
+const start = async () => {
+    if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in .env');
+    if (process.env.JWT_SECRET.length < 32) {
+        console.warn('Warning: JWT_SECRET is short. Use at least 32 random characters before deploying.');
+    }
 
-// Connect to Database
-connectDB();
+    const { embedded } = await db.connect();
+    console.log(embedded
+        ? 'Database: embedded PostgreSQL (set DATABASE_URL to use a server)'
+        : 'Database: PostgreSQL server');
 
-// Basic Route
-const path = require('path');
-// ... other imports
+    // First local run: fill the empty embedded database so there is something to see.
+    if (embedded && await seedDemo()) console.log('Demo data added. Sign-in details are in README.md');
 
-// ... code
-
-// Routes - MUST come before frontend serving
-app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/books', require('./routes/bookRoutes'));
-app.use('/api/transactions', require('./routes/transactionRoutes'));
-app.use('/api/users', require('./routes/userRoutes'));
-app.use('/api/reports', require('./routes/reportRoutes'));
-
-// Serve Frontend
-if (process.env.NODE_ENV === 'production') {
-    app.use(express.static(path.join(__dirname, 'client/dist')));
-
-    app.get(/(.*)/, (req, res) => {
-        res.sendFile(path.resolve(__dirname, 'client', 'dist', 'index.html'));
+    const server = app.listen(PORT, (err) => {
+        if (err) throw err;
+        console.log(`Server is running on port ${PORT}`);
     });
-} else {
-    app.get('/', (req, res) => {
-        res.send('API is running...');
-    });
-}
+    const stop = () => server.close(() => db.close().then(() => process.exit(0)));
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+};
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
+start().catch((err) => {
+    console.error('Could not start:', err.message);
+    process.exit(1);
 });

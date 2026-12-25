@@ -1,16 +1,13 @@
-const express = require('express');
-const router = express.Router();
-const {
-    getMostBorrowedBooks,
-    getOverdueBooks,
-    getInventoryStats,
-    getMyStats
-} = require('../controllers/reportController');
+const router = require('express').Router();
+const reports = require('../controllers/reportController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
-router.get('/my-stats', protect, getMyStats);
-router.get('/most-borrowed', protect, admin, getMostBorrowedBooks);
-router.get('/overdue', protect, admin, getOverdueBooks);
-router.get('/inventory', protect, admin, getInventoryStats);
+router.use(protect);
+
+router.get('/my-stats', reports.getMyStats);
+router.get('/most-borrowed', admin, reports.getMostBorrowedBooks);
+router.get('/overdue', admin, reports.getOverdueBooks);
+router.get('/inventory', admin, reports.getInventoryStats);
+router.get('/schema', admin, reports.getSchema);
 
 module.exports = router;

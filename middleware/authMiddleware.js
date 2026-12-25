@@ -1,41 +1,31 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/userModel');
+const db = require('../config/db');
+const { HttpError } = require('./errorMiddleware');
 
 const protect = async (req, res, next) => {
-    let token;
+    const [scheme, token] = (req.headers.authorization || '').split(' ');
+    if (scheme !== 'Bearer' || !token) throw new HttpError(401, 'Please sign in');
 
-    if (
-        req.headers.authorization &&
-        req.headers.authorization.startsWith('Bearer')
-    ) {
-        try {
-            // Get token from header
-            token = req.headers.authorization.split(' ')[1];
-
-            // Verify token
-            const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-            // Get user from the token
-            req.user = await User.findById(decoded.id).select('-password');
-
-            next();
-        } catch (error) {
-            console.error(error);
-            res.status(401).json({ message: 'Not authorized, token failed' });
-        }
+    let id;
+    try {
+        ({ id } = jwt.verify(token, process.env.JWT_SECRET));
+    } catch {
+        throw new HttpError(401, 'Your session has expired. Please sign in again');
     }
 
-    if (!token) {
-        res.status(401).json({ message: 'Not authorized, no token' });
-    }
+    // Tokens issued before the move to PostgreSQL carry a MongoDB id.
+    const [user] = Number.isInteger(id)
+        ? await db.query('SELECT user_id AS id, name, email, role, contact FROM users WHERE user_id = $1', [id])
+        : [];
+    if (!user) throw new HttpError(401, 'Your session has expired. Please sign in again');
+
+    req.user = user;
+    next();
 };
 
 const admin = (req, res, next) => {
-    if (req.user && req.user.role === 'admin') {
-        next();
-    } else {
-        res.status(401).json({ message: 'Not authorized as an admin' });
-    }
+    if (req.user?.role !== 'admin') throw new HttpError(403, 'Only librarians can do that');
+    next();
 };
 
 module.exports = { protect, admin };

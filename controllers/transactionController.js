@@ -1,146 +1,61 @@
-const Transaction = require('../models/transactionModel');
-const Book = require('../models/bookModel');
+const db = require('../config/db');
+const { LOAN_COLUMNS } = require('../db/loans');
+const { HttpError } = require('../middleware/errorMiddleware');
 
-// Helper to calculate fines (e.g., $1 per day overdue)
-const calculateFine = (dueDate, returnDate) => {
-    const due = new Date(dueDate);
-    const returned = new Date(returnDate);
-    const diffTime = returned - due;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    return diffDays > 0 ? diffDays * 1 : 0; // $1 fine per day
+const findLoan = async (id) => {
+    const [loan] = await db.query(`SELECT ${LOAN_COLUMNS} FROM v_loan_details WHERE loan_id = $1`, [id]);
+    if (!loan) throw new HttpError(404, 'Loan not found');
+    return loan;
 };
 
-// @desc    Borrow a book (Admin issues to a member)
-// @route   POST /api/transactions/borrow
-// @access  Private (Admin)
+// GET /api/transactions (admin)
+const getLoans = async (req, res) => {
+    res.json(await db.query(
+        `SELECT ${LOAN_COLUMNS} FROM v_loan_details ORDER BY returned_at IS NOT NULL, due_date, loan_id DESC`
+    ));
+};
+
+// POST /api/transactions/borrow (admin). Body: { bookId, memberEmail, dueDate? }
 const borrowBook = async (req, res) => {
-    const { bookId, dueDate, memberEmail } = req.body;
+    const { bookId, memberEmail, dueDate } = req.body ?? {};
+    if (!Number.isInteger(bookId)) throw new HttpError(400, 'Choose a book');
 
-    try {
-        const book = await Book.findById(bookId);
+    const [member] = await db.query(
+        'SELECT user_id AS id FROM users WHERE email = $1', [String(memberEmail ?? '').trim().toLowerCase()]
+    );
+    if (!member) throw new HttpError(404, 'No member has that email. Add them on the Members page first');
 
-        if (!book) {
-            return res.status(404).json({ message: 'Book not found' });
-        }
-
-        if (book.copiesAvailable <= 0) {
-            return res.status(400).json({ message: 'Book not available' });
-        }
-
-        // Find member by email or Auto-Register
-        const User = require('../models/userModel');
-        let member = await User.findOne({ email: memberEmail });
-
-        if (!member) {
-            // Auto-register new member
-            member = await User.create({
-                name: memberEmail.split('@')[0], // Default name from email
-                email: memberEmail,
-                password: 'generated_password', // Placeholder, they won't login
-                role: 'member'
-            });
-        }
-
-        // Create transaction
-        const transaction = await Transaction.create({
-            book: bookId,
-            member: member._id,
-            dueDate: dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // Default 7 days
-        });
-
-        // Update book availability
-        book.copiesAvailable -= 1;
-        await book.save();
-
-        res.status(201).json(transaction);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    const [{ id }] = await db.query(
+        'SELECT issue_book($1, $2, COALESCE($3::date, CURRENT_DATE + 7)) AS id',
+        [bookId, member.id, dueDate || null]
+    );
+    res.status(201).json(await findLoan(id));
 };
 
-// @desc    Return a book
-// @route   POST /api/transactions/return/:id
-// @access  Private (Admin)
+// POST /api/transactions/return/:id (admin). A trigger adds the fine if it is late.
 const returnBook = async (req, res) => {
-    try {
-        const transaction = await Transaction.findById(req.params.id);
-
-        if (!transaction) {
-            return res.status(404).json({ message: 'Transaction not found' });
-        }
-
-        if (transaction.status === 'Returned') {
-            return res.status(400).json({ message: 'Book already returned' });
-        }
-
-        transaction.returnDate = Date.now();
-        transaction.status = 'Returned';
-        transaction.fineAmount = calculateFine(transaction.dueDate, transaction.returnDate);
-
-        await transaction.save();
-
-        // Increment book copies
-        const book = await Book.findById(transaction.book);
-        if (book) {
-            book.copiesAvailable += 1;
-            await book.save();
-        }
-
-        res.json(transaction);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    const [returned] = await db.query(
+        'UPDATE loans SET returned_at = now() WHERE loan_id = $1 AND returned_at IS NULL RETURNING loan_id', [req.id]
+    );
+    const loan = await findLoan(req.id);
+    if (!returned) throw new HttpError(409, 'This book was already returned');
+    res.json(loan);
 };
 
-// @desc    Get all transactions
-// @route   GET /api/transactions
-// @access  Private (Admin)
-const getTransactions = async (req, res) => {
-    try {
-        const transactions = await Transaction.find()
-            .populate('book', 'title author')
-            .populate('member', 'name email');
-        res.json(transactions);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+// POST /api/transactions/pay/:id (admin)
+const payFine = async (req, res) => {
+    const [paid] = await db.query(
+        'UPDATE fines SET paid_at = now() WHERE loan_id = $1 AND paid_at IS NULL RETURNING loan_id', [req.id]
+    );
+    if (!paid) throw new HttpError(409, 'There is no unpaid fine on this loan');
+    res.json(await findLoan(req.id));
 };
 
-// @desc    Delete a transaction record
-// @route   DELETE /api/transactions/:id
-// @access  Private (Admin)
-const deleteTransaction = async (req, res) => {
-    try {
-        const transaction = await Transaction.findById(req.params.id);
-
-        if (!transaction) {
-            return res.status(404).json({ message: 'Transaction not found' });
-        }
-
-        // If deleting a transaction that is still "Issued", we might want to restore book inventory?
-        // User asked to "remove detail", usually implies just cleaning the record. 
-        // But for consistency: if book wasn't returned, we should probably add copy back or assume lost?
-        // Let's just delete the record as requested. If they want to fix inventory, they can edit book.
-        // Actually, if it's issued, we SHOULD increment copiesAvailable to avoid "ghost" borrowed books.
-        if (transaction.status === 'Issued') {
-            const book = await Book.findById(transaction.book);
-            if (book) {
-                book.copiesAvailable += 1;
-                await book.save();
-            }
-        }
-
-        await transaction.deleteOne();
-        res.json({ message: 'Transaction removed' });
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+// DELETE /api/transactions/:id (admin). An open loan's copy becomes available again.
+const deleteLoan = async (req, res) => {
+    const [gone] = await db.query('DELETE FROM loans WHERE loan_id = $1 RETURNING loan_id', [req.id]);
+    if (!gone) throw new HttpError(404, 'Loan not found');
+    res.json({ message: 'Loan record deleted' });
 };
 
-module.exports = {
-    borrowBook,
-    returnBook,
-    getTransactions,
-    deleteTransaction
-};
+module.exports = { getLoans, borrowBook, returnBook, payFine, deleteLoan };

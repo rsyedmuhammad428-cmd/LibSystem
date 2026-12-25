@@ -1,77 +1,36 @@
-import { useState, useContext } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useContext, useState } from 'react';
+import { Link } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
+import { errorMessage } from '../api/axios';
+import Field from '../components/Field';
 
-const Register = () => {
-    const [formData, setFormData] = useState({
-        name: '',
-        email: '',
-        password: '',
-        contact: '',
-        role: 'admin' // Default role
-    });
+export default function Register() {
     const { register } = useContext(AuthContext);
-    const navigate = useNavigate();
     const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
 
-    const handleChange = (e) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
-    };
-
-    const handleSubmit = async (e) => {
+    const submit = async (e) => {
         e.preventDefault();
+        setBusy(true);
+        setError('');
         try {
-            await register(formData);
-            navigate('/');
+            await register(Object.fromEntries(new FormData(e.target)));
         } catch (err) {
-            setError(err.response?.data?.message || 'Registration failed');
+            setError(errorMessage(err));
+            setBusy(false);
         }
     };
 
     return (
-        <div className="auth-container">
-            <form onSubmit={handleSubmit} className="auth-form">
-                <h2>Create Account</h2>
-                {error && <div className="error-message">{error}</div>}
-                <input
-                    type="text"
-                    name="name"
-                    placeholder="Full Name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    required
-                />
-                <input
-                    type="email"
-                    name="email"
-                    placeholder="Email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    required
-                />
-                <input
-                    type="password"
-                    name="password"
-                    placeholder="Password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    required
-                />
-                <input
-                    type="text"
-                    name="contact"
-                    placeholder="Contact Number"
-                    value={formData.contact}
-                    onChange={handleChange}
-                />
-
-                <button type="submit">Register</button>
-                <p>
-                    Already have an account? <Link to="/login">Login</Link>
-                </p>
-            </form>
-        </div>
+        <form onSubmit={submit} className="form">
+            <h2>Create an account</h2>
+            <Field label="Full name" name="name" autoComplete="name" maxLength={120} required />
+            <Field label="Email" name="email" type="email" autoComplete="email" required />
+            <Field label="Password" hint="(at least 8 characters)" name="password" type="password" autoComplete="new-password" minLength={8} required />
+            <Field label="Contact number" hint="(optional)" name="contact" type="tel" autoComplete="tel" maxLength={40} />
+            {error && <p className="error" role="alert">{error}</p>}
+            <button type="submit" className="btn big" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
+            <p className="swap">Already a member? <Link to="/login">Log in</Link></p>
+        </form>
     );
-};
-
-export default Register;
+}

@@ -1,18 +1,15 @@
-const express = require('express');
-const router = express.Router();
-const {
-    borrowBook,
-    returnBook,
-    getTransactions,
-    deleteTransaction
-} = require('../controllers/transactionController');
+const router = require('express').Router();
+const loans = require('../controllers/transactionController');
 const { protect, admin } = require('../middleware/authMiddleware');
+const { parseId } = require('../middleware/errorMiddleware');
 
-router.route('/')
-    .get(protect, getTransactions);
+router.use(protect, admin);
+router.param('id', parseId);
 
-router.post('/borrow', protect, admin, borrowBook); // Admin only
-router.post('/return/:id', protect, admin, returnBook); // Admin only
-router.delete('/:id', protect, admin, deleteTransaction); // Admin only
+router.get('/', loans.getLoans);
+router.post('/borrow', loans.borrowBook);
+router.post('/return/:id', loans.returnBook);
+router.post('/pay/:id', loans.payFine);
+router.delete('/:id', loans.deleteLoan);
 
 module.exports = router;
