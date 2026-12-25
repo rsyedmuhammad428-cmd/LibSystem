@@ -34,6 +34,12 @@ This project is linked to Neon: `neon.ts` declares the services, and `neon deplo
 
 In production (`NODE_ENV=production`) `DATABASE_URL` is required. Build with `npm run build` and start with `npm start`. Don't load the demo accounts there.
 
+## Deploy on Vercel
+
+`vercel.json` deploys two services on one domain: `app` (Express) answers `/api/*`, and `client` (React) answers everything else. Set `DATABASE_URL` and a `JWT_SECRET` of at least 32 characters in the project's environment variables.
+
+Vercel doesn't create tables at startup. After changing `db/schema.sql`, run `npm run db:migrate` with that database in your `.env`.
+
 ## Commands
 
 | Command | What it does |
@@ -41,6 +47,7 @@ In production (`NODE_ENV=production`) `DATABASE_URL` is required. Build with `np
 | `npm run dev` | API on port 5000 and the interface on port 5173, both reloading on change |
 | `npm test` | API and database tests against a temporary in-memory database |
 | `npm run build` | Build the interface into `client/dist`, which `npm start` serves |
+| `npm run db:migrate` | Create or update the tables, views and triggers |
 | `npm run db:seed` | Add demo data, only if the database is empty |
 | `npm run create-admin` | Create a librarian account |
 | `npm run migrate:mongo` | Copy users, books and loans from `MONGO_URI` into an empty database. MongoDB is only read |

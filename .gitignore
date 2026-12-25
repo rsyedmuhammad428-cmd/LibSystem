@@ -7,3 +7,5 @@ build
 
 data
 .neon
+.vercel
+pass.txt

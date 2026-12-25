@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
+// The whole API. index.js runs it as a normal server; on Vercel this file is the entrypoint.
 const app = express();
 app.use(cors());
 app.use(express.json());

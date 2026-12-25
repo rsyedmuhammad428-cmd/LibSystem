@@ -7,7 +7,7 @@ const path = require('path');
 const DATA_DIR = process.env.PGLITE_DIR || path.join(__dirname, '..', 'data', 'pglite');
 const SCHEMA = path.join(__dirname, '..', 'db', 'schema.sql');
 
-let db;
+let opening; // promise of the open database, shared by every request
 
 // pg already treats sslmode=require as verify-full, but plans to weaken it. Pin the strict meaning.
 const strictTls = (url) => url.replace(/([?&]sslmode=)require\b/, '$1verify-full');
@@ -18,6 +18,8 @@ const openServer = () => {
         connectionString: strictTls(process.env.DATABASE_URL),
         connectionTimeoutMillis: 15000 // a sleeping Neon database needs a moment to wake
     });
+    // On Vercel, close idle connections before an instance is suspended.
+    if (process.env.VERCEL) require('@vercel/functions').attachDatabasePool(pool);
     pool.on('error', (err) => console.error('PostgreSQL connection lost:', err.message));
     return {
         embedded: false,
@@ -68,13 +70,22 @@ const openEmbedded = async () => {
     };
 };
 
-/** Open the database and bring the schema up to date. */
+/** Open the database once, on first use. */
+const open = () => {
+    opening ??= (async () => {
+        if (process.env.DATABASE_URL) return openServer();
+        if (process.env.NODE_ENV === 'production') throw new Error('DATABASE_URL must be set in production');
+        return openEmbedded();
+    })().catch((err) => {
+        opening = undefined; // let the next request try again
+        throw err;
+    });
+    return opening;
+};
+
+/** Open the database and bring the schema up to date. Vercel skips this: run `npm run db:migrate`. */
 const connect = async () => {
-    if (db) return db;
-    if (!process.env.DATABASE_URL && process.env.NODE_ENV === 'production') {
-        throw new Error('DATABASE_URL must be set in production');
-    }
-    db = process.env.DATABASE_URL ? openServer() : await openEmbedded();
+    const db = await open();
     await db.exec(fs.readFileSync(SCHEMA, 'utf8'));
     return db;
 };
@@ -82,11 +93,11 @@ const connect = async () => {
 module.exports = {
     connect,
     /** Run one parameterised statement and get its rows. */
-    query: (text, params) => db.query(text, params),
+    query: async (text, params) => (await open()).query(text, params),
     /** Run work(query) atomically: commits if it resolves, rolls back if it throws. */
-    transaction: (work) => db.transaction(work),
+    transaction: async (work) => (await open()).transaction(work),
     close: async () => {
-        if (db) await db.close();
-        db = undefined;
+        if (opening) await (await opening).close();
+        opening = undefined;
     }
 };
